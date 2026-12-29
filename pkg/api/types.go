@@ -79,6 +79,10 @@ type MediaResponse struct {
 	Links Links          `json:"links,omitempty"`
 }
 
+type existingMediaResponse struct {
+	Data []string `json:"data"`
+}
+
 type CreateFolderRequest struct {
 	Name string `json:"name"`
 }

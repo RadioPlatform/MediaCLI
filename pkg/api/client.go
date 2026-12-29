@@ -479,6 +479,42 @@ func (c *Client) ListMedia(ctx context.Context, stationUUID string, params Media
 	return nil, NewAPIError(ErrInvalidResponse, resp.StatusCode, "failed to decode response", nil)
 }
 
+// maximumExistingHashes is how many hashes the server accepts in one check.
+const maximumExistingHashes = 1000
+
+// ExistingMedia returns which of the given SHA-256 file hashes the station
+// already has in its library.
+func (c *Client) ExistingMedia(ctx context.Context, stationUUID string, hashes []string) (map[string]bool, error) {
+	path := fmt.Sprintf("/api/v1/cli/stations/%s/media/existing", stationUUID)
+	existing := make(map[string]bool)
+
+	for start := 0; start < len(hashes); start += maximumExistingHashes {
+		jsonBody, err := json.Marshal(map[string][]string{"hashes": hashes[start:min(start+maximumExistingHashes, len(hashes))]})
+		if err != nil {
+			return nil, NewAPIError(ErrInvalidResponse, 0, "failed to marshal request", err)
+		}
+
+		bodyFactory := func() (io.Reader, error) { return bytes.NewReader(jsonBody), nil }
+		resp, err := c.doRequestWithRetryFactory(ctx, http.MethodPost, path, bodyFactory, "application/json", nil, true)
+		if err != nil {
+			if apiErr := AsAPIError(err); apiErr != nil && (apiErr.HTTPStatus == http.StatusNotFound || apiErr.HTTPStatus == http.StatusMethodNotAllowed) {
+				return nil, NewAPIError(ErrUnsupported, apiErr.HTTPStatus, "This Radio Platform server cannot check for existing songs yet. Update the server, then try again.", nil)
+			}
+			return nil, err
+		}
+
+		result, err := decodeJSON[existingMediaResponse](resp)
+		if err != nil {
+			return nil, err
+		}
+		for _, hash := range result.Data {
+			existing[strings.ToLower(hash)] = true
+		}
+	}
+
+	return existing, nil
+}
+
 type UploadMediaInput struct {
 	FilePath   string
 	Folder     string

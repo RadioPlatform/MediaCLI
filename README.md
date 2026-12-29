@@ -5,6 +5,7 @@ A command-line tool for managing your RadioPlatform station media library — up
 ## Features
 
 - **Upload files** — single files, glob patterns, or entire directories
+- **Sync a folder** — upload only the songs a station does not have yet
 - **Station management** — list, select, and switch between stations
 - **Folder management** — create and list remote folders
 - **Batch operations** — non-interactive uploads with JSON output
@@ -159,6 +160,38 @@ media-cli media upload ./Music \
 # Process results with jq
 media-cli media upload ./Music --json | jq '.results[] | select(.success == false)'
 ```
+
+### Sync a folder
+
+`media sync` uploads every song in a folder that the station does not have yet. Songs are compared by their contents, so a song the station already has is skipped even if it was renamed or is in another folder.
+
+```bash
+# Sync into the station folder with the same name
+media-cli media sync ./Music
+
+# See what would be uploaded, without uploading
+media-cli media sync ./Music --dry-run
+
+# Sync into another station folder, or into the media root
+media-cli media sync ./Music --folder "High Rotation"
+media-cli media sync ./Music --folder /
+
+# Run unattended, for example from cron
+media-cli media sync ./Music --station "Accra Radio" --yes --json
+```
+
+- Subfolders are kept, and missing station folders are created. (`media upload` puts everything in one folder.)
+- Sync only adds songs. It never deletes, moves or replaces anything on the station or in the local folder.
+- A song whose file changed, for example because its tags were edited, is uploaded as a new song. The old one stays.
+- Videos are skipped, and counted in the summary. An `.mp4` that only has sound is treated as a song.
+- Hidden files, empty files and symlinks inside the folder are ignored.
+- If a sync is interrupted, run the same command again to continue.
+- The first sync reads every song to fingerprint it. The fingerprints are kept in your user cache folder, so later syncs only read new or changed songs.
+- The command exits with a non-zero status if a song could not be read or uploaded.
+
+The API key needs both read and write access to media, and the server must be recent enough to check for existing songs.
+
+Uploads run at the pace the server allows, so they are faster on servers with a higher upload limit.
 
 ### List media
 

@@ -8,10 +8,11 @@ func NewMediaCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "media",
 		Short: "Manage media files",
-		Long:  `Upload and list media files on radio stations.`,
+		Long:  `Upload, sync and list media files on radio stations.`,
 	}
 
 	cmd.AddCommand(NewMediaUploadCmd())
+	cmd.AddCommand(NewMediaSyncCmd())
 	cmd.AddCommand(NewMediaListCmd())
 
 	return cmd

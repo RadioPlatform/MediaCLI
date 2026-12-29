@@ -986,6 +986,58 @@ func TestRateLimiterShared(t *testing.T) {
 	}
 }
 
+func TestExistingMediaAsksInBatchesAndRetries(t *testing.T) {
+	var (
+		batches []int
+		failed  bool
+	)
+	srv, client := testServer(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/cli/stations/uuid-1/media/existing" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if !failed {
+			failed = true
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		var body struct {
+			Hashes []string `json:"hashes"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("invalid body: %v", err)
+		}
+		batches = append(batches, len(body.Hashes))
+		_ = json.NewEncoder(w).Encode(map[string][]string{"data": body.Hashes[:1]})
+	})
+	defer srv.Close()
+
+	hashes := make([]string, 1001)
+	for i := range hashes {
+		hashes[i] = fmt.Sprintf("%064x", i)
+	}
+	existing, err := client.ExistingMedia(context.Background(), "uuid-1", hashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batches) != 2 || batches[0] != 1000 || batches[1] != 1 {
+		t.Fatalf("unexpected batches: %v", batches)
+	}
+	if len(existing) != 2 || !existing[hashes[0]] || !existing[hashes[1000]] {
+		t.Fatalf("unexpected matches: %v", existing)
+	}
+}
+
+func TestExistingMediaExplainsAnOlderServer(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		srv, client := testServer(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) })
+		_, err := client.ExistingMedia(context.Background(), "uuid-1", []string{"abc"})
+		srv.Close()
+		if apiErr := AsAPIError(err); apiErr == nil || !strings.Contains(apiErr.FriendlyMessage(), "Update the server") {
+			t.Errorf("status %d: unexpected error %v", status, err)
+		}
+	}
+}
+
 func TestUploadsFollowTheServersUploadLimit(t *testing.T) {
 	limit := "600"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

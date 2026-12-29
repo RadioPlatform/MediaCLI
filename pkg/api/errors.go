@@ -20,6 +20,7 @@ const (
 	ErrTLSCertificate  ErrorCode = "tls_certificate_error"
 	ErrInvalidResponse ErrorCode = "invalid_response"
 	ErrUploadFailed    ErrorCode = "upload_failed"
+	ErrUnsupported     ErrorCode = "unsupported"
 	ErrUnknown         ErrorCode = "unknown"
 )
 

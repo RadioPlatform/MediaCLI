@@ -342,38 +342,6 @@ func runMediaUpload(
 	}
 
 	if out.IsJSON() {
-		results := make([]map[string]interface{}, len(summary.Items))
-		for i, r := range summary.Items {
-			res := map[string]interface{}{
-				"local_path":         r.Item.LocalPath,
-				"relative_path":      r.Item.RelativePath,
-				"destination_folder": r.Item.DestinationFolder,
-				"destination_name":   r.Item.DestinationName,
-				"size":               r.Item.Size,
-				"jingle":             r.Item.IsJingle,
-				"success":            r.Success,
-			}
-			if r.AlreadyUploaded {
-				res["already_uploaded"] = true
-			}
-			if r.ResumedChunks > 0 {
-				res["resumed_chunks"] = r.ResumedChunks
-			}
-			if r.Item.Metadata.HasValues() {
-				res["metadata"] = r.Item.Metadata
-			}
-			if r.Error != "" {
-				res["error"] = map[string]interface{}{
-					"code":    "upload_failed",
-					"message": r.Error,
-				}
-			}
-			if r.Media != nil {
-				res["media"] = r.Media
-			}
-			results[i] = res
-		}
-
 		jsonResult := map[string]interface{}{
 			"station": map[string]string{
 				"uuid": summary.StationUUID,
@@ -384,7 +352,7 @@ func runMediaUpload(
 			"uploaded_bytes": summary.UploadedBytes,
 			"succeeded":      summary.SuccessCount,
 			"failed":         summary.FailedCount,
-			"results":        results,
+			"results":        uploadResultsJSON(summary.Items),
 		}
 		out.PrintJSON(jsonResult)
 	} else {
@@ -424,6 +392,41 @@ func runMediaUpload(
 	}
 
 	return nil
+}
+
+func uploadResultsJSON(items []upload.UploadResult) []map[string]interface{} {
+	results := make([]map[string]interface{}, len(items))
+	for i, r := range items {
+		res := map[string]interface{}{
+			"local_path":         r.Item.LocalPath,
+			"relative_path":      r.Item.RelativePath,
+			"destination_folder": r.Item.DestinationFolder,
+			"destination_name":   r.Item.DestinationName,
+			"size":               r.Item.Size,
+			"jingle":             r.Item.IsJingle,
+			"success":            r.Success,
+		}
+		if r.AlreadyUploaded {
+			res["already_uploaded"] = true
+		}
+		if r.ResumedChunks > 0 {
+			res["resumed_chunks"] = r.ResumedChunks
+		}
+		if r.Item.Metadata.HasValues() {
+			res["metadata"] = r.Item.Metadata
+		}
+		if r.Error != "" {
+			res["error"] = map[string]interface{}{
+				"code":    "upload_failed",
+				"message": r.Error,
+			}
+		}
+		if r.Media != nil {
+			res["media"] = r.Media
+		}
+		results[i] = res
+	}
+	return results
 }
 
 func collectRequiredFolders(plan *upload.UploadPlan) []string {
