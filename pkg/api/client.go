@@ -37,8 +37,12 @@ type Client struct {
 	apiKey     string
 	httpClient *http.Client
 	limiter    *rate.Limiter
-	retryCfg   RetryConfig
-	clock      Clock
+	// uploadLimiter paces uploads, which servers may allow far more often than
+	// other requests. It starts at the general pace and follows the limit the
+	// server reports.
+	uploadLimiter *rate.Limiter
+	retryCfg      RetryConfig
+	clock         Clock
 }
 
 type ClientOption func(*Client)
@@ -57,9 +61,11 @@ func WithHTTPClient(hc *http.Client) ClientOption {
 	}
 }
 
+// WithLimiter paces every request, uploads included, with a fixed limiter.
 func WithLimiter(l *rate.Limiter) ClientOption {
 	return func(c *Client) {
 		c.limiter = l
+		c.uploadLimiter = l
 	}
 }
 
@@ -77,11 +83,12 @@ func WithClock(clock Clock) ClientOption {
 
 func NewClient(apiKey string, opts ...ClientOption) *Client {
 	c := &Client{
-		apiKey:     apiKey,
-		httpClient: &http.Client{Timeout: defaultRequestTimeout},
-		limiter:    rate.NewLimiter(rate.Every(time.Second), 1),
-		retryCfg:   DefaultRetryConfig,
-		clock:      RealClock{},
+		apiKey:        apiKey,
+		httpClient:    &http.Client{Timeout: defaultRequestTimeout},
+		limiter:       rate.NewLimiter(rate.Every(time.Second), 1),
+		uploadLimiter: rate.NewLimiter(rate.Every(time.Second), 1),
+		retryCfg:      DefaultRetryConfig,
+		clock:         RealClock{},
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -144,9 +151,15 @@ type requestBodyFactory func() (io.Reader, error)
 func (c *Client) doRequestWithRetryFactory(ctx context.Context, method, path string, bodyFactory requestBodyFactory, contentType string, headers http.Header, retryNonIdempotent bool) (*http.Response, error) {
 	var lastErr error
 
+	limiter := c.limiter
+	uploading := isUploadRequest(method, path)
+	if uploading {
+		limiter = c.uploadLimiter
+	}
+
 	for attempt := 0; attempt <= c.retryCfg.MaxRetries; attempt++ {
-		if c.limiter != nil {
-			if err := c.limiter.Wait(ctx); err != nil {
+		if limiter != nil {
+			if err := limiter.Wait(ctx); err != nil {
 				return nil, NewAPIError(ErrNetwork, 0, "rate limiter context cancelled", err)
 			}
 		}
@@ -173,6 +186,10 @@ func (c *Client) doRequestWithRetryFactory(ctx context.Context, method, path str
 				continue
 			}
 			return nil, lastErr
+		}
+
+		if uploading {
+			c.followUploadLimit(resp)
 		}
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -239,6 +256,26 @@ func (c *Client) doRequestWithRetryFactory(ctx context.Context, method, path str
 	}
 
 	return nil, lastErr
+}
+
+// isUploadRequest reports whether the server counts a request against its upload limit.
+func isUploadRequest(method, path string) bool {
+	return strings.Contains(path, "/media/uploads/") || (method == http.MethodPost && strings.HasSuffix(path, "/media"))
+}
+
+// followUploadLimit paces uploads at the per-minute limit the server reports,
+// so older servers with a lower limit are not overrun.
+func (c *Client) followUploadLimit(resp *http.Response) {
+	if c.uploadLimiter == nil || c.uploadLimiter == c.limiter {
+		return
+	}
+	perMinute, err := strconv.Atoi(resp.Header.Get("X-RateLimit-Limit"))
+	if err != nil || perMinute <= 0 {
+		return
+	}
+	if limit := rate.Limit(float64(perMinute) / 60); c.uploadLimiter.Limit() != limit {
+		c.uploadLimiter.SetLimit(limit)
+	}
 }
 
 func (c *Client) waitForRetry(ctx context.Context, wait time.Duration) error {

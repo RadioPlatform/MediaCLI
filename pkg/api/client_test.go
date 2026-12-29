@@ -985,3 +985,31 @@ func TestRateLimiterShared(t *testing.T) {
 		t.Fatal("rate limiter appears to be blocking")
 	}
 }
+
+func TestUploadsFollowTheServersUploadLimit(t *testing.T) {
+	limit := "600"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Limit", limit)
+		_, _ = io.WriteString(w, `{"data":{}}`)
+	}))
+	defer srv.Close()
+	client := NewClient("test-key", WithBaseURL(srv.URL))
+
+	if _, err := client.ListStations(context.Background()); err == nil && client.uploadLimiter.Limit() != 1 {
+		t.Fatal("a general request changed the upload pace")
+	}
+	if _, err := client.UploadStatus(context.Background(), "uuid-1", "upload-1"); err != nil {
+		t.Fatal(err)
+	}
+	if client.uploadLimiter.Limit() != 10 || client.limiter.Limit() != 1 {
+		t.Fatalf("unexpected pace: uploads %v, other %v", client.uploadLimiter.Limit(), client.limiter.Limit())
+	}
+
+	limit = "60"
+	if _, err := client.UploadStatus(context.Background(), "uuid-1", "upload-1"); err != nil {
+		t.Fatal(err)
+	}
+	if client.uploadLimiter.Limit() != 1 {
+		t.Fatalf("expected to slow down, got %v", client.uploadLimiter.Limit())
+	}
+}

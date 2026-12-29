@@ -48,7 +48,7 @@ func (e *APIError) FriendlyMessage() string {
 	case ErrAuthForbidden:
 		return "The CLI API key cannot access the selected station or media resource."
 	case ErrRateLimited:
-		return "The server enforces a 60 requests-per-minute limit. Retrying automatically\u2026"
+		return "The server is receiving too many requests from this account. Wait a minute, then run the command again."
 	case ErrNotFound:
 		return "The requested resource was not found."
 	case ErrFolderNotFound:
