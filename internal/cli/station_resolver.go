@@ -40,7 +40,11 @@ func (r *StationResolver) Resolve(ctx context.Context, stationFlag string) (*Res
 	}
 
 	if stationFlag != "" {
-		return resolveStationByIDOrName(stations, stationFlag)
+		station, err := resolveStationByIDOrName(stations, stationFlag)
+		if err != nil {
+			return nil, handleAPIError(r.out, err)
+		}
+		return station, nil
 	}
 
 	if r.cfg.HasDefaultStation() {
